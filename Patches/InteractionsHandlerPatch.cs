@@ -41,26 +41,67 @@ namespace ModifyVitalPartsInRaid.Patches
             bool hasMultitool = MultitoolChecker.HasMultitool(mainPlayer);
             ModLogger.LogDebug($"[Patch] Player hasMultitool={hasMultitool}");
 
-            // Depth-guarded weapon-ancestor traversal.
-            // Without the guard, items NOT currently inside a weapon (e.g. a vital part
-            // sitting in pockets that the player wants to re-insert back, or EFT's own
-            // post-move holster-validation call) cause an infinite loop → game freeze.
+            // ── Weapon-ancestor traversal ──────────────────────────────────────────────
+            // Walk up the item-parent chain looking for the nearest Weapon ancestor.
+            //
+            // Chain structure (EFT source):
+            //   item.Parent            → ItemAddress (abstract; holds readonly IContainer Container)
+            //                            [EFT\InventoryLogic\ItemAddress.cs line ~102]
+            //   .Container             → IContainer (interface; exposes Item ParentItem {get;})
+            //                            [EFT\InventoryLogic\IContainer.cs line ~19]
+            //   .ParentItem            → the Item that owns that container (Slot or Grid)
+            //
+            // Normal weapon-mod chain (depth ≤ 5):
+            //   vital_part → mod_slot(Slot) → sub-receiver → mod_slot → Weapon → null
+            //
+            // WHY THE DEPTH GUARD (ancestorDepth++ < 30) IS REQUIRED:
+            //
+            // 1. EFT's own traversal (Item.GetPathOfContainers, Item.cs line ~1003) and
+            //    InteractionsHandlerClass.smethod_4/smethod_5 walk the SAME chain with
+            //    while(!(container is IItemOwner)) — NO depth limit.  EFT can do this
+            //    safely because it constructs those containers and guarantees the root
+            //    IItemOwner (InventoryEquipment / Stash) always terminates the walk.
+            //    Our patch does NOT control container construction.
+            //
+            // 2. When a vital-part move SUCCEEDS, EFT fires ChildrenChanged events on all
+            //    ancestor items (ItemAddress.RaiseAddEvent/RaiseRemoveEvent). These can
+            //    re-trigger smethod_3 / Mod.CanBeMoved on the SAME item — but this time
+            //    the item's CurrentAddress already points to the NEW location (e.g. pockets).
+            //    Item.CurrentAddress is set to null when an item is removed from a slot
+            //    [Slot.RemoveItemInternal, Item.cs line ~519 / Slot.cs line ~503].
+            //
+            // 3. In the NEW location chain the root is NOT a Weapon.  The walk becomes:
+            //      vital_part → pockets_grid → Pockets → InventoryEquipment → ???
+            //    InventoryEquipment is itself a CompoundItem whose CurrentAddress points
+            //    to the root inventory container.  Depending on EFT version / game state,
+            //    certain root containers (e.g. a virtual stash in hideout preview) can have
+            //    a ParentItem that chains back to another container instead of null,
+            //    producing a cycle that never terminates naturally.
+            //
+            // 4. Slot.ParentItem is annotated [NotNull] but IS null for detached Slot
+            //    objects created via the default constructor [Slot.cs line ~190].  A null
+            //    ParentItem would return null from Container.ParentItem, which terminates
+            //    the loop naturally — but only if the JIT/runtime doesn't throw first on
+            //    a NullReferenceException inside Container.ParentItem's getter.
+            //
+            // The limit of 30 is a conservative safety net.  Real weapon-mod nesting
+            // depth is at most ~5 levels.  Hitting the limit means the item is NOT
+            // inside a weapon right now, which is handled below.
             Item wAncestor = item;
             int ancestorDepth = 0;
             while (wAncestor != null && !(wAncestor is Weapon) && ancestorDepth++ < 30)
                 wAncestor = wAncestor.Parent?.Container.ParentItem;
 
-            // Apply the in-hands restriction only when the item is currently sitting
-            // inside the held weapon (i.e. we found a Weapon ancestor).
-            if (wAncestor is Weapon && !ConfigManager.AllowModdingWeaponInHands
-                && mainPlayer.HandsController?.Item == wAncestor)
+            // If depth limit reached (ancestorDepth == 30) the item is currently
+            // outside any weapon (e.g. re-insertion from pockets, or EFT post-move
+            // validation callback). GClass1554/1556 are weapon-mod-specific errors
+            // so bypassing them is always safe regardless of item location.
+            bool isEquipped = wAncestor is Weapon && wAncestor.Parent?.Container?.ParentItem is InventoryEquipment;
+            if (wAncestor is Weapon && !ConfigManager.AllowModdingEquippedWeapon && isEquipped)
             {
-                ModLogger.LogDebug("[Patch] smethod_3: Weapon in hands, AllowModdingWeaponInHands=false, skipping bypass.");
+                ModLogger.LogDebug("[Patch] smethod_3: Weapon is equipped, AllowModdingEquippedWeapon=false, skipping bypass.");
                 return;
             }
-            // If depth limit reached: item is not currently inside a weapon (re-insertion
-            // from pockets, or EFT post-move validation). GClass1554/1556 are weapon-mod-
-            // specific errors, so bypassing here is always safe.
 
             if (hasMultitool)
             {

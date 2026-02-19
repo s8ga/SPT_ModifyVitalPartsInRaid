@@ -41,15 +41,23 @@ namespace ModifyVitalPartsInRaid.Patches
             bool hasMultitool = MultitoolChecker.HasMultitool(mainPlayer);
             ModLogger.LogDebug($"[Patch] Mod.CanBeMoved: hasMultitool={hasMultitool}");
 
+            // ── Weapon-ancestor traversal ──────────────────────────────────────────────
+            // Walk up from this Mod's current container to find the enclosing Weapon.
+            // Each step: item.Parent (ItemAddress) → .Container (IContainer) → .ParentItem (Item).
+            // See InteractionsHandlerPatch.cs for full explanation of WHY the depth guard
+            // (ancestorDepth++ < 30) is required — in short: EFT post-move validation
+            // callbacks can re-fire this patch when the mod is no longer inside a weapon,
+            // and certain EFT root containers can form cycles without a null-terminator.
+            // Real weapon-mod nesting depth ≤ 5; limit of 30 is a safety net.
             Item wAncestor = __instance.Parent?.Container.ParentItem;
             int ancestorDepth = 0;
             while (wAncestor != null && !(wAncestor is Weapon) && ancestorDepth++ < 30)
                 wAncestor = wAncestor.Parent?.Container.ParentItem;
 
-            if (wAncestor is Weapon && !ConfigManager.AllowModdingWeaponInHands
-                && mainPlayer.HandsController?.Item == wAncestor)
+            bool isEquipped = wAncestor is Weapon && wAncestor.Parent?.Container?.ParentItem is InventoryEquipment;
+            if (wAncestor is Weapon && !ConfigManager.AllowModdingEquippedWeapon && isEquipped)
             {
-                ModLogger.LogDebug("[Patch] Mod.CanBeMoved: Weapon in hands, AllowModdingWeaponInHands=false, skipping bypass.");
+                ModLogger.LogDebug("[Patch] Mod.CanBeMoved: Weapon is equipped, AllowModdingEquippedWeapon=false, skipping bypass.");
                 return;
             }
 

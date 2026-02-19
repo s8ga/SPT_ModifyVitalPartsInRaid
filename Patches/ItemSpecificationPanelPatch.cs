@@ -22,6 +22,15 @@ namespace ModifyVitalPartsInRaid.Patches
             // Don't bypass equipped armor plate restriction
             if (slot.ContainedItem is ArmorPlateItemClass) return;
 
+            // ── Weapon-ancestor traversal ──────────────────────────────────────────────
+            // Walk up from the slot's owning item to find the enclosing Weapon.
+            // Slot.ParentItem [Slot.cs line ~28, annotated [NotNull]] is the direct
+            // owner of this mod slot; from there we follow the same
+            //   item.Parent (ItemAddress) → .Container (IContainer) → .ParentItem (Item)
+            // chain described in full in InteractionsHandlerPatch.cs.
+            // The depth guard (ancestorDepth++ < 30) prevents a freeze if EFT re-fires
+            // method_21 after a move (item no longer inside a weapon) or if the inventory
+            // root chain doesn't terminate with null.  Real depth ≤ 5.
             Item wAncestor = slot.ParentItem;
             int ancestorDepth = 0;
             while (wAncestor != null && !(wAncestor is Weapon) && ancestorDepth++ < 30)
@@ -51,10 +60,11 @@ namespace ModifyVitalPartsInRaid.Patches
             bool hasMultitool = MultitoolChecker.HasMultitool(mainPlayer);
             ModLogger.LogDebug($"[Patch] ItemSpecificationPanel.method_21: hasMultitool={hasMultitool}");
 
-            // Block bypass if weapon is in hands and config disallows it
-            if (!ConfigManager.AllowModdingWeaponInHands && mainPlayer.HandsController?.Item == wAncestor)
+            // Block bypass if weapon is equipped and config disallows it
+            bool isEquipped = wAncestor.Parent?.Container?.ParentItem is InventoryEquipment;
+            if (!ConfigManager.AllowModdingEquippedWeapon && isEquipped)
             {
-                ModLogger.LogDebug($"[Patch] ItemSpecificationPanel.method_21: Weapon is currently in hands and AllowModdingWeaponInHands=false, skipping bypass.");
+                ModLogger.LogDebug($"[Patch] ItemSpecificationPanel.method_21: Weapon is equipped, AllowModdingEquippedWeapon=false, skipping bypass.");
                 return;
             }
 

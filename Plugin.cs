@@ -5,7 +5,7 @@ using System.Linq;
 
 namespace ModifyVitalPartsInRaid
 {
-    [BepInPlugin("com.s8.modifyvitalpartsinraid", "ModifyVitalPartsInRaid", "1.0.0")]
+    [BepInPlugin("com.s8.modifyvitalpartsinraid", "s8_ModifyVitalPartsInRaid", "1.0.0")]
     public class Plugin : BaseUnityPlugin
     {
         public static ManualLogSource LogSource;

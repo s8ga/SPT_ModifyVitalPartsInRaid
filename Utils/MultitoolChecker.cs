@@ -1,6 +1,7 @@
 using EFT;
 using EFT.InventoryLogic;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 
 namespace ModifyVitalPartsInRaid
@@ -61,8 +62,9 @@ namespace ModifyVitalPartsInRaid
                     return false;
                 }
 
-                bool found = items.OfType<MultitoolsItemClass>().Any();
-                ModLogger.LogDebug($"MultitoolChecker.CheckInventory: scanned inventory, HasMultitool={found}");
+                var idSet = ConfigManager.MultitoolItemIdSet;
+                bool found = items.Any(i => idSet.Contains(i.StringTemplateId));
+                ModLogger.LogDebug($"MultitoolChecker.CheckInventory: scanned inventory, HasMultitool={found} (checked {idSet.Count} configured IDs)");
                 return found;
             }
             catch (Exception ex)
