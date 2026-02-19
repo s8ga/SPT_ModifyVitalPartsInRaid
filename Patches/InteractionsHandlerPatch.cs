@@ -41,6 +41,27 @@ namespace ModifyVitalPartsInRaid.Patches
             bool hasMultitool = MultitoolChecker.HasMultitool(mainPlayer);
             ModLogger.LogDebug($"[Patch] Player hasMultitool={hasMultitool}");
 
+            // Depth-guarded weapon-ancestor traversal.
+            // Without the guard, items NOT currently inside a weapon (e.g. a vital part
+            // sitting in pockets that the player wants to re-insert back, or EFT's own
+            // post-move holster-validation call) cause an infinite loop → game freeze.
+            Item wAncestor = item;
+            int ancestorDepth = 0;
+            while (wAncestor != null && !(wAncestor is Weapon) && ancestorDepth++ < 30)
+                wAncestor = wAncestor.Parent?.Container.ParentItem;
+
+            // Apply the in-hands restriction only when the item is currently sitting
+            // inside the held weapon (i.e. we found a Weapon ancestor).
+            if (wAncestor is Weapon && !ConfigManager.AllowModdingWeaponInHands
+                && mainPlayer.HandsController?.Item == wAncestor)
+            {
+                ModLogger.LogDebug("[Patch] smethod_3: Weapon in hands, AllowModdingWeaponInHands=false, skipping bypass.");
+                return;
+            }
+            // If depth limit reached: item is not currently inside a weapon (re-insertion
+            // from pockets, or EFT post-move validation). GClass1554/1556 are weapon-mod-
+            // specific errors, so bypassing here is always safe.
+
             if (hasMultitool)
             {
                 if (isVitalPartError)

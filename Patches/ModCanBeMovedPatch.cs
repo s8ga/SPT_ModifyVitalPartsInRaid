@@ -8,7 +8,7 @@ namespace ModifyVitalPartsInRaid.Patches
     [HarmonyPatch(typeof(Mod), "CanBeMoved")]
     public static class ModCanBeMovedPatch
     {
-        static void Postfix(IContainer toContainer, ref GStruct156<bool> __result)
+        static void Postfix(Mod __instance, IContainer toContainer, ref GStruct156<bool> __result)
         {
             if (!__result.Failed) return;
 
@@ -40,6 +40,18 @@ namespace ModifyVitalPartsInRaid.Patches
 
             bool hasMultitool = MultitoolChecker.HasMultitool(mainPlayer);
             ModLogger.LogDebug($"[Patch] Mod.CanBeMoved: hasMultitool={hasMultitool}");
+
+            Item wAncestor = __instance.Parent?.Container.ParentItem;
+            int ancestorDepth = 0;
+            while (wAncestor != null && !(wAncestor is Weapon) && ancestorDepth++ < 30)
+                wAncestor = wAncestor.Parent?.Container.ParentItem;
+
+            if (wAncestor is Weapon && !ConfigManager.AllowModdingWeaponInHands
+                && mainPlayer.HandsController?.Item == wAncestor)
+            {
+                ModLogger.LogDebug("[Patch] Mod.CanBeMoved: Weapon in hands, AllowModdingWeaponInHands=false, skipping bypass.");
+                return;
+            }
 
             if (hasMultitool)
             {

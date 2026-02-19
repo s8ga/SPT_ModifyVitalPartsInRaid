@@ -22,6 +22,16 @@ namespace ModifyVitalPartsInRaid.Patches
             // Don't bypass equipped armor plate restriction
             if (slot.ContainedItem is ArmorPlateItemClass) return;
 
+            Item wAncestor = slot.ParentItem;
+            int ancestorDepth = 0;
+            while (wAncestor != null && !(wAncestor is Weapon) && ancestorDepth++ < 30)
+                wAncestor = wAncestor.Parent?.Container.ParentItem;
+            if (!(wAncestor is Weapon))
+            {
+                ModLogger.LogDebug($"[Patch] ItemSpecificationPanel.method_21: slot {slot.ID} is not part of a Weapon (depth={ancestorDepth}), skipping bypass.");
+                return;
+            }
+
             string modName = slot.ContainedItem?.Name ?? string.Empty;
             ModLogger.LogDebug($"[Patch] ItemSpecificationPanel.method_21 RaidLock intercepted: slot={slot.ID} item={modName}");
 
@@ -40,6 +50,13 @@ namespace ModifyVitalPartsInRaid.Patches
 
             bool hasMultitool = MultitoolChecker.HasMultitool(mainPlayer);
             ModLogger.LogDebug($"[Patch] ItemSpecificationPanel.method_21: hasMultitool={hasMultitool}");
+
+            // Block bypass if weapon is in hands and config disallows it
+            if (!ConfigManager.AllowModdingWeaponInHands && mainPlayer.HandsController?.Item == wAncestor)
+            {
+                ModLogger.LogDebug($"[Patch] ItemSpecificationPanel.method_21: Weapon is currently in hands and AllowModdingWeaponInHands=false, skipping bypass.");
+                return;
+            }
 
             if (hasMultitool)
             {
